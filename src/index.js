@@ -1,4 +1,10 @@
 import { parse } from "yaml";
+import { publicEndpointProblem } from "../public/setup/endpoint.js";
+import { KEYSET } from "../public/setup/keys.js";
+import { openJson } from "../public/setup/sealed.js";
+import { signDelivery } from "./delivery.js";
+
+export { publicEndpointProblem } from "../public/setup/endpoint.js";
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const GITHUB_API = "https://api.github.com";
@@ -17,6 +23,19 @@ function json(value, status = 200) {
   return new Response(JSON.stringify(value), {
     status,
     headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+}
+
+async function publicKeys() {
+  const body = JSON.stringify(KEYSET);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(body)));
+  const etag = [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return new Response(body, {
+    headers: {
+      "content-type": "application/json",
+      "cache-control": "public, max-age=300",
+      etag: `"${etag}"`,
+    },
   });
 }
 
@@ -125,29 +144,13 @@ async function repositoryEndpoint(repository, branch, token) {
   }
   const content = Uint8Array.from(atob(result.content.replace(/\s/g, "")), (character) => character.charCodeAt(0));
   const config = parse(decoder.decode(content));
-  if (!config || typeof config.endpoint !== "string") throw new Error("repository endpoint missing");
-  return config.endpoint;
+  if (!config || typeof config.relay?.endpoint_jwe !== "string") throw new Error("sealed repository endpoint missing");
+  return config.relay.endpoint_jwe;
 }
 
-export function publicEndpointProblem(value) {
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    return "invalid URL";
-  }
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return "endpoint must be a credential-free HTTPS URL";
-  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  const octets = host.split(".");
-  const ipv4 = octets.length === 4 && octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255);
-  if (ipv4) {
-    const [a, b] = octets.map(Number);
-    if (a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return host;
-  }
-  if (host === "localhost" || host === "::" || host === "::1" || host.startsWith("::ffff:") || host.endsWith(".local") ||
-    host.endsWith(".internal") || !host.includes(".") || /^(fc|fd|fe8|fe9|fea|feb)/.test(host)) return host;
-  return null;
+async function sha256(value) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", typeof value === "string" ? encoder.encode(value) : value));
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function appendedUrl(endpoint, path, params) {
@@ -189,8 +192,10 @@ export async function verifySignature(secret, body, signature) {
 async function relay(request, env) {
   const signature = request.headers.get("x-hub-signature-256");
   const event = request.headers.get("x-github-event");
+  const delivery = request.headers.get("x-github-delivery");
   if (!signature) return new Response("missing signature", { status: 401 });
   if (!event) return new Response("missing event", { status: 400 });
+  if (!delivery) return new Response("missing delivery", { status: 400 });
   const body = await readCappedBody(request);
   if (!body) return new Response("payload too large", { status: 413 });
   if (!(await verifySignature(env.WEBHOOK_SECRET, body, signature))) return new Response("invalid signature", { status: 401 });
@@ -211,22 +216,46 @@ async function relay(request, env) {
 
   try {
     const token = await installationToken(env, installationId, repository);
-    const endpoint = await repositoryEndpoint(repository, branch, token);
+    const endpointJwe = await repositoryEndpoint(repository, branch, token);
+    const decrypted = await openJson(endpointJwe, JSON.parse(env.ENDPOINT_DECRYPTION_KEYS));
+    if (!decrypted || typeof decrypted.endpoint !== "string" || Object.keys(decrypted).some((key) => key !== "endpoint")) {
+      throw new Error("sealed endpoint schema invalid");
+    }
+    const endpoint = decrypted.endpoint;
     if (publicEndpointProblem(endpoint)) return new Response("unsafe endpoint", { status: 422 });
     const challenge = await fetch(appendedUrl(endpoint, "/.well-known/leveret", { repo: repository, iid: installationId }), {
       method: "GET",
       redirect: "manual",
     });
     if (!challenge.ok) throw new Error("endpoint challenge failed");
+    const signingKey = KEYSET.signing.find((key) => key.status === "current");
+    const privateSigningKey = signingKey && JSON.parse(env.DELIVERY_SIGNING_KEYS)[signingKey.kid];
+    if (!signingKey || !privateSigningKey) throw new Error("delivery signing key unavailable");
+    const timestamp = Math.floor(Date.now() / 1000);
+    const configHash = await sha256(endpointJwe);
+    const deliverySignature = await signDelivery({
+      timestamp,
+      delivery,
+      repository,
+      installationId,
+      event,
+      bodyHash: await sha256(body),
+      configHash,
+    }, privateSigningKey);
     const forwarded = await fetch(endpoint, {
       method: "POST",
       redirect: "manual",
       headers: {
         Authorization: `Bearer ${token}`,
         "content-type": request.headers.get("content-type") ?? "application/json",
-        "x-github-delivery": request.headers.get("x-github-delivery") ?? "",
+        "x-github-delivery": delivery,
         "x-github-event": event,
+        "x-leveret-config-hash": configHash,
+        "x-leveret-installation-id": String(installationId),
+        "x-leveret-key-id": signingKey.kid,
         "x-leveret-repository": repository,
+        "x-leveret-signature": deliverySignature,
+        "x-leveret-timestamp": String(timestamp),
       },
       body,
     });
@@ -243,6 +272,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/version") {
       return json({ commit: env.BUILD_COMMIT ?? "unknown", bundle: env.BUNDLE_HASH ?? "unknown" });
     }
+    if (request.method === "GET" && url.pathname === "/.well-known/leveret-keys.json") return publicKeys();
     if (request.method === "POST" && url.pathname === "/hook") return relay(request, env);
     return new Response("not found", { status: 404 });
   },

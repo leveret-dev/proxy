@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Set up Leveret</title>
+  <link rel="stylesheet" href="/setup/style.css">
+  <script type="module" src="/setup/setup.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Set up Leveret</h1>
+      <p>Choose a guided local generator or configure the relay manually.</p>
+    </header>
+    <section class="choices" aria-label="Setup methods">
+      <article>
+        <h2>Guided setup</h2>
+        <p>Your endpoint is encrypted in this browser and is never submitted.</p>
+        <label for="endpoint">Public Leveret box URL</label>
+        <input id="endpoint" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+               placeholder="https://box.example/hook">
+        <p id="error" class="error" role="alert"></p>
+        <button id="generate" type="button">Generate encrypted configuration</button>
+      </article>
+      <article>
+        <h2>Manual setup</h2>
+        <p>Use reproducible commands on a POSIX-style system and inspect every step.</p>
+        <a class="button secondary" href="https://github.com/leveret-dev/proxy#manual-setup">Open manual instructions</a>
+      </article>
+    </section>
+    <section id="result" hidden>
+      <h2>Encrypted endpoint</h2>
+      <textarea id="jwe" readonly rows="4"></textarea>
+      <button id="copy-jwe" type="button">Copy encrypted URL</button>
+      <h2>Minimal .leveret.yml</h2>
+      <textarea id="yaml" readonly rows="4"></textarea>
+      <div class="actions">
+        <button id="copy-yaml" type="button">Copy YAML</button>
+        <button id="download" type="button">Download .leveret.yml</button>
+      </div>
+      <p id="status" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

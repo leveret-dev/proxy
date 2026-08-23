@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "leveret-seal": "bin/leveret-seal.js"
+  },
   "scripts": {
     "check": "wrangler deploy --dry-run",
     "test": "node --test"
