@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "leveret-proxy",
+  "main": "src/index.js",
+  "compatibility_date": "2026-08-23",
+  "preview_urls": false,
+  "secrets": {
+    "required": ["APP_ID", "APP_PRIVATE_KEY", "WEBHOOK_SECRET"]
+  }
+}
