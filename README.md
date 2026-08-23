@@ -20,7 +20,26 @@ Initial Cloudflare Worker relay for the shared Leveret GitHub App.
 No request body or token is logged. `GET /version` reports the injected build
 commit and bundle hash.
 
-## Deploy
+## Use the hosted proxy
+
+The shared Leveret GitHub App already uses `proxy.leveret-dev.io`. Repository
+owners only need to encrypt their box endpoint and commit the resulting
+configuration. They do not deploy this Worker or create proxy keys.
+
+Use the guided browser generator at `https://proxy.leveret-dev.io/setup`, or follow
+the [local command-line guide](docs/manual-setup.md). Both encrypt the endpoint
+locally with the hosted proxy's public key and produce:
+
+```yaml
+relay:
+  endpoint_jwe: "eyJ...compact-jwe"
+```
+
+## Self-host the proxy
+
+The rest of this document is only for operators deploying their own Cloudflare
+Worker and GitHub App. It is not part of encrypting an endpoint for the shared
+Leveret App.
 
 ```sh
 npm install
@@ -38,13 +57,9 @@ Set the GitHub App webhook URL to `https://YOUR-WORKER/hook` and use the same
 webhook secret. Inject `BUILD_COMMIT` and `BUNDLE_HASH` as non-secret Worker values
 in the deployment pipeline for useful `/version` output.
 
-Each repository uses the guided generator at
-`https://proxy.leveret-dev.io/setup` or the manual procedure below. Both produce:
-
-```yaml
-relay:
-  endpoint_jwe: "eyJ...compact-jwe"
-```
+Replace the committed public keyset with the public halves matching your own
+`ENDPOINT_DECRYPTION_KEYS` and `DELIVERY_SIGNING_KEYS`. Repositories using your
+deployment must encrypt against that keyset, not the hosted proxy's keys.
 
 The box must answer the challenge only when it serves the supplied repository and
 installation, then accept the forwarded webhook and installation token. Its own
@@ -61,37 +76,3 @@ return channel, pull mode, arbitrary forwarded headers, or request-body logging.
 Add each only when its concrete
 trigger in [Leveret issue #34](https://github.com/leveret-dev/leveret/issues/34)
 occurs.
-
-## Manual setup
-
-On a POSIX-style system with Node.js installed, clone this repository and install
-the locked dependencies:
-
-```sh
-git clone https://github.com/leveret-dev/proxy.git
-cd proxy
-npm ci
-```
-
-Run the generator. The endpoint is read from standard input so it need not appear
-in shell history:
-
-```sh
-read -r -p "Public Leveret box URL: " LEVERET_BOX_URL
-printf '%s\n' "$LEVERET_BOX_URL" | node bin/leveret-seal.js > .leveret.yml
-unset LEVERET_BOX_URL
-```
-
-The command fetches the current keyset from
-`https://proxy.leveret-dev.io/.well-known/leveret-keys.json`, validates the public
-HTTPS endpoint, encrypts locally, and writes only `relay.endpoint_jwe`.
-
-Current published key fingerprints:
-
-```text
-enc-2026-08-23  MLYj66lk4ZJjzTKdOMAXC1pVsrX0DSEYrEfRHAcSLqg
-sig-2026-08-23  t5clp-8-Py2EUy1_yYxeEh5sgPWTULXAZ7dUQjMO7js
-```
-
-For an offline or independently pinned run, save a reviewed keyset and pass
-`--keyset /path/to/leveret-keys.json`.
