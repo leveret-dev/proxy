@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, verify as verifyRsa } from "node:crypto";
+import { createHash, generateKeyPairSync, verify as verifyRsa } from "node:crypto";
 import test from "node:test";
+import { KEYSET } from "../public/setup/keys.js";
+import { sealJson } from "../public/setup/sealed.js";
+import { verifyDelivery } from "../src/delivery.js";
 import worker, { publicEndpointProblem, verifySignature } from "../src/index.js";
 
 async function signature(secret, body) {
@@ -27,12 +30,21 @@ test("rejects an oversized delivery before doing outbound work", async () => {
     method: "POST",
     headers: {
       "content-length": String(25 * 1024 * 1024 + 1),
+      "x-github-delivery": "delivery-oversized",
       "x-github-event": "pull_request",
       "x-hub-signature-256": `sha256=${"0".repeat(64)}`,
     },
     body: "too large",
   }), { WEBHOOK_SECRET: "unused" });
   assert.equal(response.status, 413);
+});
+
+test("publishes the versioned public keyset without mutable caching", async () => {
+  const response = await worker.fetch(new Request("https://proxy.example/.well-known/leveret-keys.json"), {});
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), KEYSET);
+  assert.equal(response.headers.get("cache-control"), "public, max-age=300");
+  assert.match(response.headers.get("etag"), /^"[0-9a-f]{64}"$/);
 });
 
 test("relays one signed delivery end to end", async () => {
@@ -43,6 +55,15 @@ test("relays one signed delivery end to end", async () => {
   });
   const bytes = new TextEncoder().encode(body);
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const encryption = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const signing = generateKeyPairSync("ed25519");
+  const encryptionKid = KEYSET.encryption.find((key) => key.status === "current").kid;
+  const signingKid = KEYSET.signing.find((key) => key.status === "current").kid;
+  const endpointJwe = await sealJson(
+    { endpoint: "https://box.example/hook" },
+    encryption.publicKey.export({ format: "jwk" }),
+    encryptionKid,
+  );
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (input, init = {}) => {
@@ -58,7 +79,11 @@ test("relays one signed delivery end to end", async () => {
     }
     if (url.includes("/contents/.leveret.yml")) {
       assert.equal(init.headers.Authorization, "Bearer ghs_installation_token");
-      return Response.json({ type: "file", encoding: "base64", content: btoa("endpoint: https://box.example/hook\n") });
+      return Response.json({
+        type: "file",
+        encoding: "base64",
+        content: btoa(`relay:\n  endpoint_jwe: "${endpointJwe}"\n`),
+      });
     }
     if (url.includes("/.well-known/leveret")) {
       assert.match(url, /repo=leveret-dev%2Fleveret/);
@@ -68,6 +93,18 @@ test("relays one signed delivery end to end", async () => {
     assert.equal(url, "https://box.example/hook");
     assert.equal(init.headers.Authorization, "Bearer ghs_installation_token");
     assert.equal(new TextDecoder().decode(init.body), body);
+    assert.equal(init.headers["x-leveret-installation-id"], "42");
+    assert.equal(init.headers["x-leveret-key-id"], signingKid);
+    assert.match(init.headers["x-leveret-signature"], /^[A-Za-z0-9_-]+$/);
+    assert.equal(await verifyDelivery({
+      timestamp: Number(init.headers["x-leveret-timestamp"]),
+      delivery: "delivery-1",
+      repository: "leveret-dev/leveret",
+      installationId: 42,
+      event: "pull_request",
+      bodyHash: createHash("sha256").update(body).digest("hex"),
+      configHash: createHash("sha256").update(endpointJwe).digest("hex"),
+    }, init.headers["x-leveret-signature"], signing.publicKey.export({ format: "jwk" })), true);
     return new Response(null, { status: 204 });
   };
 
@@ -84,6 +121,12 @@ test("relays one signed delivery end to end", async () => {
     }), {
       APP_ID: "123",
       APP_PRIVATE_KEY: privateKey.export({ type: "pkcs1", format: "pem" }),
+      ENDPOINT_DECRYPTION_KEYS: JSON.stringify({
+        [encryptionKid]: encryption.privateKey.export({ format: "jwk" }),
+      }),
+      DELIVERY_SIGNING_KEYS: JSON.stringify({
+        [signingKid]: signing.privateKey.export({ format: "jwk" }),
+      }),
       WEBHOOK_SECRET: secret,
     });
     assert.equal(response.status, 202);
