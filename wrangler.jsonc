@@ -5,6 +5,6 @@
   "compatibility_date": "2026-08-23",
   "preview_urls": false,
   "secrets": {
-    "required": ["APP_ID", "APP_PRIVATE_KEY", "WEBHOOK_SECRET"]
+    "required": ["APP_ID", "WEBHOOK_SECRET"]
   }
 }

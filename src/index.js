@@ -98,10 +98,14 @@ async function appJwt(appId, pem) {
 }
 
 async function installationToken(env, installationId, repository) {
+  const privateKey = typeof env.APP_PRIVATE_KEY === "string"
+    ? env.APP_PRIVATE_KEY
+    : await env.APP_PRIVATE_KEY?.get();
+  if (!privateKey) throw new Error("App private key missing");
   const response = await fetch(`${GITHUB_API}/app/installations/${installationId}/access_tokens`, {
     method: "POST",
     redirect: "error",
-    headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${await appJwt(env.APP_ID, env.APP_PRIVATE_KEY)}`, "content-type": "application/json" },
+    headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${await appJwt(env.APP_ID, privateKey)}`, "content-type": "application/json" },
     body: JSON.stringify({
       repositories: [repository.split("/")[1]],
       permissions: { contents: "read", pull_requests: "write" },

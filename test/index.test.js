@@ -83,7 +83,7 @@ test("relays one signed delivery end to end", async () => {
       body,
     }), {
       APP_ID: "123",
-      APP_PRIVATE_KEY: privateKey.export({ type: "pkcs1", format: "pem" }),
+      APP_PRIVATE_KEY: { get: async () => privateKey.export({ type: "pkcs1", format: "pem" }) },
       WEBHOOK_SECRET: secret,
     });
     assert.equal(response.status, 202);
