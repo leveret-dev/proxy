@@ -89,8 +89,8 @@ HTTPS endpoint, encrypts locally, and writes only `relay.endpoint_jwe`.
 Current published key fingerprints:
 
 ```text
-enc-2026-08-23  b5avj1MwsYWmW2RPUFo5bYBzu5WmBiLMyxunswYWWcc
-sig-2026-08-23  zRyTPuYPjHOGOe7t8v6EPEczDgWMx_s4wCh3h9IlWrQ
+enc-2026-08-23  MLYj66lk4ZJjzTKdOMAXC1pVsrX0DSEYrEfRHAcSLqg
+sig-2026-08-23  t5clp-8-Py2EUy1_yYxeEh5sgPWTULXAZ7dUQjMO7js
 ```
 
 For an offline or independently pinned run, save a reviewed keyset and pass
