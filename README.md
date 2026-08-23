@@ -24,16 +24,12 @@ commit and bundle hash.
 ```sh
 npm install
 npx wrangler secret put APP_ID
+npx wrangler secret put APP_PRIVATE_KEY < /path/to/github-app.pem
 npx wrangler secret put WEBHOOK_SECRET
 npm test
 npm run check
 npx wrangler deploy
 ```
-
-The GitHub private PEM may exceed the 5 KB per-Worker secret limit. Create it as
-`APP_PRIVATE_KEY` in Cloudflare Secrets Store with the **Workers** scope, then add
-a Secrets Store binding named `APP_PRIVATE_KEY` to this Worker. Secrets Store
-accepts values up to 64 KiB; the binding is read only when a delivery needs a JWT.
 
 Set the GitHub App webhook URL to `https://YOUR-WORKER/hook` and use the same
 webhook secret. Inject `BUILD_COMMIT` and `BUNDLE_HASH` as non-secret Worker values
