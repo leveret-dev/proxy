@@ -17,6 +17,16 @@ Initial Cloudflare Worker relay for the shared Leveret GitHub App.
 6. signs the raw body and fixed relay metadata with the current Ed25519 key;
 7. forwards the body, signature headers, and repository-scoped installation token.
 
+A repository the App can reach but that should not be reviewed opts out with
+`ignore: true` at the top of its `.leveret.yml`: every delivery is then dropped
+with `202`, and nothing is posted.
+
+When a pull request opens (or reopens) and the failure is one its maintainers can
+fix (no or unreadable `.leveret.yml`, an endpoint that cannot be opened or is not
+public HTTPS, a box that does not answer the challenge or refuses the delivery),
+the proxy posts one comment on it saying what to fix. The comment never names the
+endpoint. Failures of the proxy's own secrets are logged only.
+
 No request body or token is logged. `GET /version` reports the injected build
 commit and bundle hash.
 
