@@ -21,7 +21,7 @@ document.querySelector("#generate").addEventListener("click", async () => {
   const value = endpoint.value.trim();
   const problem = publicEndpointProblem(value);
   if (problem || !currentKey) {
-    error.textContent = problem ? `Unsafe endpoint: ${problem}` : "No current encryption key is available.";
+    error.textContent = problem || "No current encryption key is available.";
     result.hidden = true;
     return;
   }
@@ -34,7 +34,7 @@ document.querySelector("#generate").addEventListener("click", async () => {
   status.textContent = "Configuration generated locally.";
 });
 
-document.querySelector("#copy-jwe").addEventListener("click", () => copy(jweOutput.value, "Encrypted URL copied."));
+document.querySelector("#copy-jwe").addEventListener("click", () => copy(jweOutput.value, "Encrypted value copied."));
 document.querySelector("#copy-yaml").addEventListener("click", () => copy(yamlOutput.value, "YAML copied."));
 document.querySelector("#download").addEventListener("click", () => {
   const link = document.createElement("a");

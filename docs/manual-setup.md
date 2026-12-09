@@ -27,7 +27,7 @@ Read the endpoint from the terminal and generate the configuration. Reading from
 standard input keeps the endpoint out of shell history:
 
 ```sh
-read -r -p "Public Leveret box URL: " LEVERET_BOX_URL
+read -r -p "Public Leveret server URL: " LEVERET_BOX_URL
 printf '%s\n' "$LEVERET_BOX_URL" | node bin/leveret-seal.js > .leveret.yml
 unset LEVERET_BOX_URL
 ```

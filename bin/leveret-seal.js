@@ -21,7 +21,7 @@ async function endpoint() {
   if (stdin.isTTY) {
     const prompt = createInterface({ input: stdin, output: stderr });
     try {
-      return (await prompt.question("Public Leveret box URL: ")).trim();
+      return (await prompt.question("Public Leveret server URL: ")).trim();
     } finally {
       prompt.close();
     }
@@ -34,7 +34,7 @@ async function endpoint() {
 try {
   const value = await endpoint();
   const problem = publicEndpointProblem(value);
-  if (problem) throw new Error(`unsafe endpoint: ${problem}`);
+  if (problem) throw new Error(problem);
   const keys = await keyset(process.argv.slice(2));
   const current = keys.encryption?.find((key) => key.status === "current");
   if (!current?.jwk || !current.kid) throw new Error("current Leveret encryption key unavailable");
