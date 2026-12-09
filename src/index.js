@@ -116,17 +116,17 @@ async function appJwt(appId, pem) {
   return value;
 }
 
-async function installationToken(env, installationId, repository) {
+async function installationToken(jwt, installationId, repository) {
   const response = await fetch(`${GITHUB_API}/app/installations/${installationId}/access_tokens`, {
     method: "POST",
     redirect: "error",
-    headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${await appJwt(env.APP_ID, env.APP_PRIVATE_KEY)}`, "content-type": "application/json" },
+    headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${jwt}`, "content-type": "application/json" },
     body: JSON.stringify({
       repositories: [repository.split("/")[1]],
       permissions: { contents: "read", pull_requests: "write" },
     }),
   });
-  if (!response.ok) throw new Error("installation token request failed");
+  if (!response.ok) throw new Error(`installation token request failed with HTTP ${response.status}`);
   const result = await response.json();
   if (typeof result.token !== "string") throw new Error("installation token missing");
   return result.token;
@@ -137,7 +137,7 @@ async function repositoryEndpoint(repository, branch, token) {
     `${GITHUB_API}/repos/${repository}/contents/.leveret.yml?ref=${encodeURIComponent(branch)}`,
     { redirect: "error", headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${token}` } },
   );
-  if (!response.ok) throw new Error("repository configuration unavailable");
+  if (!response.ok) throw new Error(`repository configuration unavailable: HTTP ${response.status}`);
   const result = await response.json();
   if (result.type !== "file" || result.encoding !== "base64" || typeof result.content !== "string") {
     throw new Error("repository configuration invalid");
@@ -214,20 +214,29 @@ async function relay(request, env) {
     return new Response("incomplete webhook", { status: 422 });
   }
 
+  // the step that failed goes into the 502 and the log, so an operator can tell a bad secret from an unreachable box;
+  // only fixed step names and HTTP statuses, never a secret or a response body
+  let step = "app-jwt";
   try {
-    const token = await installationToken(env, installationId, repository);
+    const jwt = await appJwt(env.APP_ID, env.APP_PRIVATE_KEY);
+    step = "installation-token";
+    const token = await installationToken(jwt, installationId, repository);
+    step = "repository-config";
     const endpointJwe = await repositoryEndpoint(repository, branch, token);
+    step = "endpoint-decrypt";
     const decrypted = await openJson(endpointJwe, JSON.parse(env.ENDPOINT_DECRYPTION_KEYS));
     if (!decrypted || typeof decrypted.endpoint !== "string" || Object.keys(decrypted).some((key) => key !== "endpoint")) {
       throw new Error("sealed endpoint schema invalid");
     }
     const endpoint = decrypted.endpoint;
     if (publicEndpointProblem(endpoint)) return new Response("unsafe endpoint", { status: 422 });
+    step = "endpoint-challenge";
     const challenge = await fetch(appendedUrl(endpoint, "/.well-known/leveret", { repo: repository, iid: installationId }), {
       method: "GET",
       redirect: "manual",
     });
-    if (!challenge.ok) throw new Error("endpoint challenge failed");
+    if (!challenge.ok) throw new Error(`endpoint challenge failed with HTTP ${challenge.status}`);
+    step = "delivery-signing";
     const signingKey = KEYSET.signing.find((key) => key.status === "current");
     const privateSigningKey = signingKey && JSON.parse(env.DELIVERY_SIGNING_KEYS)[signingKey.kid];
     if (!signingKey || !privateSigningKey) throw new Error("delivery signing key unavailable");
@@ -242,6 +251,7 @@ async function relay(request, env) {
       bodyHash: await sha256(body),
       configHash,
     }, privateSigningKey);
+    step = "endpoint-delivery";
     const forwarded = await fetch(endpoint, {
       method: "POST",
       redirect: "manual",
@@ -259,10 +269,11 @@ async function relay(request, env) {
       },
       body,
     });
-    if (!forwarded.ok) throw new Error("endpoint delivery failed");
+    if (!forwarded.ok) throw new Error(`endpoint delivery failed with HTTP ${forwarded.status}`);
     return new Response(null, { status: 202 });
-  } catch {
-    return new Response("relay unavailable", { status: 502 });
+  } catch (error) {
+    console.error(JSON.stringify({ msg: "relay failed", step, delivery, repository, error: error instanceof Error ? error.name : "unknown", status: /HTTP (\d{3})/.exec(String(error?.message))?.[1] ?? null }));
+    return new Response(`relay unavailable: ${step}`, { status: 502 });
   }
 }
 

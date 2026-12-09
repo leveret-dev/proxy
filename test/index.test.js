@@ -135,3 +135,32 @@ test("relays one signed delivery end to end", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("names the failing step in the 502, and logs no secret", async () => {
+  const secret = "webhook secret";
+  const body = JSON.stringify({ installation: { id: 42 }, repository: { full_name: "leveret-dev/leveret", default_branch: "main" } });
+  const request = async () => new Request("https://proxy.example/hook", {
+    method: "POST",
+    headers: { "x-github-delivery": "d", "x-github-event": "pull_request", "x-hub-signature-256": await signature(secret, new TextEncoder().encode(body)) },
+    body,
+  });
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const env = { APP_ID: "123", APP_PRIVATE_KEY: privateKey.export({ type: "pkcs1", format: "pem" }), WEBHOOK_SECRET: secret };
+  const originalFetch = globalThis.fetch;
+  const originalError = console.error;
+  const logged = [];
+  console.error = (line) => logged.push(line);
+  try {
+    const broken = await worker.fetch(await request(), { ...env, APP_PRIVATE_KEY: "-----BEGIN RSA PRIVATE KEY-----\\nnot base64!\\n-----END RSA PRIVATE KEY-----" });
+    assert.equal(broken.status, 502);
+    assert.equal(await broken.text(), "relay unavailable: app-jwt");
+    globalThis.fetch = async () => new Response("{}", { status: 401 });
+    const refused = await worker.fetch(await request(), env);
+    assert.equal(await refused.text(), "relay unavailable: installation-token");
+    assert.deepEqual(JSON.parse(logged.at(-1)), { msg: "relay failed", step: "installation-token", delivery: "d", repository: "leveret-dev/leveret", error: "Error", status: "401" });
+    assert.ok(logged.every((line) => !line.includes("PRIVATE KEY") && !line.includes(secret)));
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalError;
+  }
+});
