@@ -245,3 +245,45 @@ test("tells the pull request once what its maintainers must fix, and never names
   assert.deepEqual(ignored, { status: 202, comments: [] });
   assert.equal((await run({ configResponse: () => config("review:\n  enabled: false\n") })).comments.length, 0);
 });
+
+test("asks for issues: write only for the review command's issue_comment deliveries, and never posts a notice on one", async () => {
+  const secret = "webhook secret";
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const env = { APP_ID: "123", APP_PRIVATE_KEY: privateKey.export({ type: "pkcs1", format: "pem" }), WEBHOOK_SECRET: secret };
+  const send = async (event, payload) => {
+    const body = JSON.stringify({ ...payload, installation: { id: 42 }, repository: { full_name: "o/r", default_branch: "main" } });
+    const seen = { permissions: undefined, comments: 0 };
+    const originalFetch = globalThis.fetch;
+    const originalError = console.error;
+    console.error = () => {};
+    globalThis.fetch = async (input, init = {}) => {
+      const url = String(input);
+      if (url.endsWith("/access_tokens")) {
+        seen.permissions = JSON.parse(init.body).permissions;
+        return Response.json({ token: "ghs_t" });
+      }
+      if (url.endsWith("/comments")) seen.comments++;
+      // no .leveret.yml: the failure that would notice an opened pull request
+      return new Response("{}", { status: 404 });
+    };
+    try {
+      await worker.fetch(new Request("https://proxy.example/hook", {
+        method: "POST",
+        headers: { "x-github-delivery": "d", "x-github-event": event, "x-hub-signature-256": await signature(secret, new TextEncoder().encode(body)) },
+        body,
+      }), env);
+      return seen;
+    } finally {
+      globalThis.fetch = originalFetch;
+      console.error = originalError;
+    }
+  };
+  assert.deepEqual(await send("pull_request", { action: "opened", pull_request: { number: 7 } }), {
+    permissions: { contents: "read", pull_requests: "write" },
+    comments: 1,
+  });
+  assert.deepEqual(await send("issue_comment", { action: "created", issue: { number: 7, pull_request: {} }, comment: { id: 1 } }), {
+    permissions: { contents: "read", pull_requests: "write", issues: "write" },
+    comments: 0,
+  });
+});
