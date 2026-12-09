@@ -116,14 +116,15 @@ async function appJwt(appId, pem) {
   return value;
 }
 
-async function installationToken(jwt, installationId, repository) {
+async function installationToken(jwt, installationId, repository, event) {
   const response = await fetch(`${GITHUB_API}/app/installations/${installationId}/access_tokens`, {
     method: "POST",
     redirect: "manual",
     headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${jwt}`, "content-type": "application/json" },
     body: JSON.stringify({
       repositories: [repository.split("/")[1]],
-      permissions: { contents: "read", pull_requests: "write" },
+      // the review command reacts to its comment (Issues: write); only installations that granted Issues get issue_comment deliveries
+      permissions: { contents: "read", pull_requests: "write", ...(event === "issue_comment" ? { issues: "write" } : {}) },
     }),
   });
   if (!response.ok) throw new Error(`installation token request failed with HTTP ${response.status}`);
@@ -256,7 +257,7 @@ async function relay(request, env) {
   try {
     const jwt = await appJwt(env.APP_ID, env.APP_PRIVATE_KEY);
     step = "installation-token";
-    token = await installationToken(jwt, installationId, repository);
+    token = await installationToken(jwt, installationId, repository, event);
     step = "repository-config";
     const endpointJwe = await repositoryEndpoint(repository, branch, token);
     if (endpointJwe === null) return new Response("ignored", { status: 202 });

@@ -9,7 +9,9 @@ Initial Cloudflare Worker relay for the shared Leveret GitHub App.
 1. caps the body at GitHub's 25 MB webhook limit and verifies
    `X-Hub-Signature-256` against the untouched bytes;
 2. mints an installation token narrowed to the delivery repository and
-   `contents:read` / `pull_requests:write`;
+   `contents:read` / `pull_requests:write`, plus `issues:write` for
+   `issue_comment` deliveries (Leveret's `@<app> review` command reacts to the
+   requesting comment);
 3. reads `relay.endpoint_jwe` from `.leveret.yml` on that repository's default
    branch and decrypts it only in memory;
 4. rejects non-HTTPS, local, private, link-local, and tailnet destinations;
