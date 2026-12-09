@@ -149,8 +149,8 @@ async function repositoryEndpoint(repository, branch, token) {
   } catch (error) {
     throw Object.assign(error, { notice: "config-invalid" });
   }
-  // a repository the App can reach but nobody wants reviewed opts out with `ignore: true`
-  if (config?.ignore === true) return null;
+  // a repository the App can reach but nobody wants reviewed opts out with Leveret's own `review.enabled: false`
+  if (config?.review?.enabled === false) return null;
   if (!config || typeof config.relay?.endpoint_jwe !== "string") throw Object.assign(new Error("sealed repository endpoint missing"), { notice: "config-invalid" });
   return config.relay.endpoint_jwe;
 }

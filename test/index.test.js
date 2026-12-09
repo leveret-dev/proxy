@@ -235,8 +235,8 @@ test("tells the pull request once what its maintainers must fix, and never names
   assert.equal((await run({ configResponse: missing, token: 401 })).comments.length, 0);
   assert.equal((await run({ configResponse: () => new Response("{}", { status: 500 }) })).comments.length, 0);
   assert.equal((await run({ configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`) })).status, 202);
-  // `ignore: true` drops every delivery quietly, sealed endpoint or not
-  const ignored = await run({ configResponse: () => config(`ignore: true\nrelay:\n  endpoint_jwe: "${good}"\n`), challenge: 500 });
+  // `review.enabled: false` drops every delivery quietly, sealed endpoint or not
+  const ignored = await run({ configResponse: () => config(`review:\n  enabled: false\nrelay:\n  endpoint_jwe: "${good}"\n`), challenge: 500 });
   assert.deepEqual(ignored, { status: 202, comments: [] });
-  assert.equal((await run({ configResponse: () => config("ignore: true\n") })).comments.length, 0);
+  assert.equal((await run({ configResponse: () => config("review:\n  enabled: false\n") })).comments.length, 0);
 });

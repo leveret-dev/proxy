@@ -18,8 +18,8 @@ Initial Cloudflare Worker relay for the shared Leveret GitHub App.
 7. forwards the body, signature headers, and repository-scoped installation token.
 
 A repository the App can reach but that should not be reviewed opts out with
-`ignore: true` at the top of its `.leveret.yml`: every delivery is then dropped
-with `202`, and nothing is posted.
+Leveret's own setting, `review: { enabled: false }`, in its `.leveret.yml`: every
+delivery is then dropped with `202`, and nothing is posted.
 
 When a pull request opens (or reopens) and the failure is one its maintainers can
 fix (no or unreadable `.leveret.yml`, an endpoint that cannot be opened or is not
