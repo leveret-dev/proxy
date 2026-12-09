@@ -137,14 +137,21 @@ async function repositoryEndpoint(repository, branch, token) {
     `${GITHUB_API}/repos/${repository}/contents/.leveret.yml?ref=${encodeURIComponent(branch)}`,
     { redirect: "manual", headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${token}` } },
   );
+  if (response.status === 404) throw Object.assign(new Error("repository configuration missing: HTTP 404"), { notice: "config-missing" });
   if (!response.ok) throw new Error(`repository configuration unavailable: HTTP ${response.status}`);
   const result = await response.json();
   if (result.type !== "file" || result.encoding !== "base64" || typeof result.content !== "string") {
     throw new Error("repository configuration invalid");
   }
-  const content = Uint8Array.from(atob(result.content.replace(/\s/g, "")), (character) => character.charCodeAt(0));
-  const config = parse(decoder.decode(content));
-  if (!config || typeof config.relay?.endpoint_jwe !== "string") throw new Error("sealed repository endpoint missing");
+  let config;
+  try {
+    config = parse(decoder.decode(Uint8Array.from(atob(result.content.replace(/\s/g, "")), (character) => character.charCodeAt(0))));
+  } catch (error) {
+    throw Object.assign(error, { notice: "config-invalid" });
+  }
+  // a repository the App can reach but nobody wants reviewed opts out with Leveret's own `review.enabled: false`
+  if (config?.review?.enabled === false) return null;
+  if (!config || typeof config.relay?.endpoint_jwe !== "string") throw Object.assign(new Error("sealed repository endpoint missing"), { notice: "config-invalid" });
   return config.relay.endpoint_jwe;
 }
 
@@ -189,6 +196,33 @@ export async function verifySignature(secret, body, signature) {
   return crypto.subtle.verify("HMAC", key, received, body);
 }
 
+// what the repository's maintainers can fix themselves; the proxy's own failures (its secrets, Cloudflare) are logged only
+const SETUP_URL = "https://proxy.leveret-dev.io/setup";
+const NOTICES = {
+  "config-missing": `This repository has no \`.leveret.yml\` on its default branch. Generate one at ${SETUP_URL} and commit it to the default branch.`,
+  "config-invalid": `The \`.leveret.yml\` on the default branch could not be read, or has no \`relay.endpoint_jwe\`. Generate a new one at ${SETUP_URL}.`,
+  "endpoint-decrypt": `The sealed endpoint in \`.leveret.yml\` could not be opened: it is damaged or was sealed for a key this proxy no longer holds. Seal it again at ${SETUP_URL}.`,
+  "endpoint-unsafe": "The sealed endpoint is not a public HTTPS URL, so the proxy will not send deliveries to it. Seal a public HTTPS endpoint.",
+  "endpoint-challenge": "The Leveret server did not answer the proxy's check. It may be down, its URL in the sealed endpoint may be wrong, or it may not serve this repository (`LEVERET_SERVES`). This can be temporary.",
+  "endpoint-delivery": "The Leveret server refused the delivery. Check that its relay signing keys match the proxy's published keys and that it serves this repository. This can be temporary.",
+};
+
+// one comment when a pull request opens, so an unconfigured or unreachable setup is not silent; never names the endpoint
+async function postNotice(notice, payload, repository, token) {
+  const number = payload.pull_request?.number;
+  if (!NOTICES[notice] || !token || !Number.isSafeInteger(number) || !["opened", "reopened"].includes(payload.action)) return;
+  try {
+    await fetch(`${GITHUB_API}/repos/${repository}/issues/${number}/comments`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ body: `**Leveret AI cannot review this pull request.** ${NOTICES[notice]}\n\n<sub>Posted once, when a pull request opens.</sub>` }),
+    });
+  } catch {
+    // best effort: the log line already records the failure
+  }
+}
+
 async function relay(request, env) {
   const signature = request.headers.get("x-hub-signature-256");
   const event = request.headers.get("x-github-event");
@@ -217,26 +251,39 @@ async function relay(request, env) {
   // the step that failed goes into the 502 and the log, so an operator can tell a bad secret from an unreachable box;
   // only fixed step names and HTTP statuses, never a secret or a response body
   let step = "app-jwt";
+  let token;
+  let notice;
   try {
     const jwt = await appJwt(env.APP_ID, env.APP_PRIVATE_KEY);
     step = "installation-token";
-    const token = await installationToken(jwt, installationId, repository);
+    token = await installationToken(jwt, installationId, repository);
     step = "repository-config";
     const endpointJwe = await repositoryEndpoint(repository, branch, token);
+    if (endpointJwe === null) return new Response("ignored", { status: 202 });
     step = "endpoint-decrypt";
-    const decrypted = await openJson(endpointJwe, JSON.parse(env.ENDPOINT_DECRYPTION_KEYS));
+    const decryptionKeys = JSON.parse(env.ENDPOINT_DECRYPTION_KEYS);
+    // a key the proxy cannot import is the operator's to fix: fail before the notice, so no repository is told to reseal
+    await Promise.all(Object.values(decryptionKeys).map((key) =>
+      crypto.subtle.importKey("jwk", key, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["decrypt"])));
+    notice = "endpoint-decrypt";
+    const decrypted = await openJson(endpointJwe, decryptionKeys);
     if (!decrypted || typeof decrypted.endpoint !== "string" || Object.keys(decrypted).some((key) => key !== "endpoint")) {
       throw new Error("sealed endpoint schema invalid");
     }
     const endpoint = decrypted.endpoint;
-    if (publicEndpointProblem(endpoint)) return new Response("unsafe endpoint", { status: 422 });
+    if (publicEndpointProblem(endpoint)) {
+      await postNotice("endpoint-unsafe", payload, repository, token);
+      return new Response("unsafe endpoint", { status: 422 });
+    }
     step = "endpoint-challenge";
+    notice = "endpoint-challenge";
     const challenge = await fetch(appendedUrl(endpoint, "/.well-known/leveret", { repo: repository, iid: installationId }), {
       method: "GET",
       redirect: "manual",
     });
     if (!challenge.ok) throw new Error(`endpoint challenge failed with HTTP ${challenge.status}`);
     step = "delivery-signing";
+    notice = undefined;
     const signingKey = KEYSET.signing.find((key) => key.status === "current");
     const privateSigningKey = signingKey && JSON.parse(env.DELIVERY_SIGNING_KEYS)[signingKey.kid];
     if (!signingKey || !privateSigningKey) throw new Error("delivery signing key unavailable");
@@ -252,6 +299,7 @@ async function relay(request, env) {
       configHash,
     }, privateSigningKey);
     step = "endpoint-delivery";
+    notice = "endpoint-delivery";
     const forwarded = await fetch(endpoint, {
       method: "POST",
       redirect: "manual",
@@ -273,6 +321,7 @@ async function relay(request, env) {
     return new Response(null, { status: 202 });
   } catch (error) {
     console.error(JSON.stringify({ msg: "relay failed", step, delivery, repository, error: error instanceof Error ? error.name : "unknown", status: /HTTP (\d{3})/.exec(String(error?.message))?.[1] ?? null }));
+    await postNotice(error?.notice ?? notice, payload, repository, token);
     return new Response(`relay unavailable: ${step}`, { status: 502 });
   }
 }

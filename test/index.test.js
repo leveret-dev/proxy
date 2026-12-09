@@ -166,3 +166,82 @@ test("names the failing step in the 502, and logs no secret", async () => {
     console.error = originalError;
   }
 });
+
+test("tells the pull request once what its maintainers must fix, and never names the endpoint", async () => {
+  const secret = "webhook secret";
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const encryption = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const signing = generateKeyPairSync("ed25519");
+  const encryptionKid = KEYSET.encryption.find((key) => key.status === "current").kid;
+  const signingKid = KEYSET.signing.find((key) => key.status === "current").kid;
+  const env = {
+    APP_ID: "123",
+    APP_PRIVATE_KEY: privateKey.export({ type: "pkcs1", format: "pem" }),
+    ENDPOINT_DECRYPTION_KEYS: JSON.stringify({ [encryptionKid]: encryption.privateKey.export({ format: "jwk" }) }),
+    DELIVERY_SIGNING_KEYS: JSON.stringify({ [signingKid]: signing.privateKey.export({ format: "jwk" }) }),
+    WEBHOOK_SECRET: secret,
+  };
+  const sealed = (endpoint) => sealJson({ endpoint }, encryption.publicKey.export({ format: "jwk" }), encryptionKid);
+  const config = (text) => Response.json({ type: "file", encoding: "base64", content: btoa(text) });
+  const runWith = async (environment, { action = "opened", configResponse, challenge = 204, delivery = 204, token = 200 }) => {
+    const body = JSON.stringify({ action, pull_request: { number: 7 }, installation: { id: 42 }, repository: { full_name: "o/r", default_branch: "main" } });
+    const comments = [];
+    const originalFetch = globalThis.fetch;
+    const originalError = console.error;
+    console.error = () => {};
+    globalThis.fetch = async (input, init = {}) => {
+      const url = String(input);
+      if (url.endsWith("/access_tokens")) return token === 200 ? Response.json({ token: "ghs_t" }) : new Response("{}", { status: token });
+      if (url.includes("/contents/.leveret.yml")) return configResponse();
+      if (url.endsWith("/issues/7/comments")) {
+        comments.push(JSON.parse(init.body).body);
+        return new Response("{}", { status: 201 });
+      }
+      if (url.includes("/.well-known/leveret")) return new Response(null, { status: challenge });
+      return new Response(null, { status: delivery });
+    };
+    try {
+      const response = await worker.fetch(new Request("https://proxy.example/hook", {
+        method: "POST",
+        headers: { "x-github-delivery": "d", "x-github-event": "pull_request", "x-hub-signature-256": await signature(secret, new TextEncoder().encode(body)) },
+        body,
+      }), environment);
+      return { status: response.status, comments };
+    } finally {
+      globalThis.fetch = originalFetch;
+      console.error = originalError;
+    }
+  };
+  const run = (scenario) => runWith(env, scenario);
+  const good = await sealed("https://box.example/hook");
+  const cases = [
+    [{ configResponse: () => new Response("{}", { status: 404 }) }, 502, /no `\.leveret\.yml`/],
+    [{ configResponse: () => config("relay: [unclosed\n") }, 502, /could not be read/],
+    [{ configResponse: () => config("other: 1\n") }, 502, /no `relay\.endpoint_jwe`/],
+    [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good.slice(0, -4)}AAAA"\n`) }, 502, /could not be opened/],
+    [{ configResponse: async () => config(`relay:\n  endpoint_jwe: "${await sealed("https://127.0.0.1/hook")}"\n`) }, 422, /not a public HTTPS URL/],
+    [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`), challenge: 404 }, 502, /did not answer/],
+    [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`), delivery: 401 }, 502, /refused the delivery/],
+  ];
+  for (const [scenario, status, text] of cases) {
+    const result = await run(scenario);
+    assert.equal(result.status, status, String(text));
+    assert.equal(result.comments.length, 1, String(text));
+    assert.match(result.comments[0], text);
+    assert.ok(!result.comments[0].includes("box.example") && !result.comments[0].includes("127.0.0.1"));
+  }
+  // a decryption key the proxy cannot import is the operator's fault: no notice
+  const publicOnly = { ...env, ENDPOINT_DECRYPTION_KEYS: JSON.stringify({ [encryptionKid]: encryption.publicKey.export({ format: "jwk" }) }) };
+  const operator = await runWith(publicOnly, { configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`) });
+  assert.deepEqual(operator, { status: 502, comments: [] });
+  // later events stay silent, and so do the proxy's own failures
+  const missing = () => new Response("{}", { status: 404 });
+  assert.equal((await run({ action: "synchronize", configResponse: missing })).comments.length, 0);
+  assert.equal((await run({ configResponse: missing, token: 401 })).comments.length, 0);
+  assert.equal((await run({ configResponse: () => new Response("{}", { status: 500 }) })).comments.length, 0);
+  assert.equal((await run({ configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`) })).status, 202);
+  // `review.enabled: false` drops every delivery quietly, sealed endpoint or not
+  const ignored = await run({ configResponse: () => config(`review:\n  enabled: false\nrelay:\n  endpoint_jwe: "${good}"\n`), challenge: 500 });
+  assert.deepEqual(ignored, { status: 202, comments: [] });
+  assert.equal((await run({ configResponse: () => config("review:\n  enabled: false\n") })).comments.length, 0);
+});
