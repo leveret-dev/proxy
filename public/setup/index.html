@@ -11,26 +11,26 @@
   <main>
     <header>
       <h1>Set up Leveret</h1>
-      <p>Encrypt your box endpoint for the hosted Leveret proxy.</p>
+      <p>Encrypt your Leveret server URL for the hosted proxy.</p>
     </header>
     <section class="choices" aria-label="Setup methods">
       <article>
         <h2>Guided setup</h2>
-        <p>Your endpoint is encrypted in this browser and is never submitted.</p>
-        <label for="endpoint">Public Leveret box URL</label>
+        <p>Your server URL is encrypted in this browser and is never submitted.</p>
+        <label for="endpoint">Public Leveret server URL</label>
         <input id="endpoint" type="url" inputmode="url" autocomplete="off" spellcheck="false"
-               placeholder="https://box.example/hook">
+               placeholder="https://leveret.example.com/hook">
         <p id="error" class="error" role="alert"></p>
         <button id="generate" type="button">Generate encrypted configuration</button>
       </article>
       <article>
         <h2>Local command</h2>
-        <p>Generate the same configuration locally on a POSIX-style system. No proxy deployment required.</p>
+        <p>Generate the same configuration locally from your terminal (macOS/Linux). No proxy deployment required.</p>
         <a class="button secondary" href="https://github.com/leveret-dev/proxy/blob/main/docs/manual-setup.md">Open local encryption instructions</a>
       </article>
     </section>
     <section id="result" hidden>
-      <h2>Encrypted endpoint</h2>
+      <h2>Encrypted server URL</h2>
       <textarea id="jwe" readonly rows="4"></textarea>
       <button id="copy-jwe" type="button">Copy encrypted URL</button>
       <h2>Minimal .leveret.yml</h2>

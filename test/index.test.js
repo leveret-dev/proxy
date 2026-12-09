@@ -22,6 +22,7 @@ test("rejects private destinations", () => {
   for (const endpoint of ["http://box.example/hook", "https://box.example/hook?token=x", "https://127.0.0.1/hook", "https://10.0.0.1/hook", "https://169.254.169.254/hook", "https://[::1]/hook", "https://[::ffff:127.0.0.1]/hook", "https://box.local/hook"]) {
     assert.ok(publicEndpointProblem(endpoint), endpoint);
   }
+  assert.equal(publicEndpointProblem("https://10.0.0.1/hook"), "10.0.0.1 is not a public hostname or IPv4 address.");
   assert.equal(publicEndpointProblem("https://box.example/hook"), null);
 });
 
@@ -215,19 +216,20 @@ test("tells the pull request once what its maintainers must fix, and never names
   const run = (scenario) => runWith(env, scenario);
   const good = await sealed("https://box.example/hook");
   const cases = [
-    [{ configResponse: () => new Response("{}", { status: 404 }) }, 502, /no `\.leveret\.yml`/],
-    [{ configResponse: () => config("relay: [unclosed\n") }, 502, /could not be read/],
-    [{ configResponse: () => config("other: 1\n") }, 502, /no `relay\.endpoint_jwe`/],
-    [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good.slice(0, -4)}AAAA"\n`) }, 502, /could not be opened/],
-    [{ configResponse: async () => config(`relay:\n  endpoint_jwe: "${await sealed("https://127.0.0.1/hook")}"\n`) }, 422, /not a public HTTPS URL/],
-    [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`), challenge: 404 }, 502, /did not answer/],
-    [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`), delivery: 401 }, 502, /refused the delivery/],
+    [{ configResponse: () => new Response("{}", { status: 404 }) }, 502, /No `\.leveret\.yml` was found/],
+    [{ configResponse: () => config("relay: [unclosed\n") }, 502, /is invalid or missing/],
+    [{ configResponse: () => config("other: 1\n") }, 502, /is invalid or missing `relay\.endpoint_jwe`/],
+    [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good.slice(0, -4)}AAAA"\n`) }, 502, /could not be decrypted/],
+    [{ configResponse: async () => config(`relay:\n  endpoint_jwe: "${await sealed("https://127.0.0.1/hook")}"\n`) }, 422, /not a valid public HTTPS URL/],
+    [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`), challenge: 404 }, 502, /did not pass the proxy's readiness check/],
+    [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`), delivery: 401 }, 502, /rejected the webhook delivery/],
   ];
   for (const [scenario, status, text] of cases) {
     const result = await run(scenario);
     assert.equal(result.status, status, String(text));
     assert.equal(result.comments.length, 1, String(text));
     assert.match(result.comments[0], text);
+    assert.match(result.comments[0], /^🐇 \*\*Leveret cannot review this pull request\*\*\n\n/);
     assert.ok(!result.comments[0].includes("box.example") && !result.comments[0].includes("127.0.0.1"));
   }
   // a decryption key the proxy cannot import is the operator's fault: no notice

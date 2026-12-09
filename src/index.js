@@ -199,13 +199,14 @@ export async function verifySignature(secret, body, signature) {
 
 // what the repository's maintainers can fix themselves; the proxy's own failures (its secrets, Cloudflare) are logged only
 const SETUP_URL = "https://proxy.leveret-dev.io/setup";
+const SETUP_LINK = `[proxy.leveret-dev.io/setup](${SETUP_URL})`;
 const NOTICES = {
-  "config-missing": `This repository has no \`.leveret.yml\` on its default branch. Generate one at ${SETUP_URL} and commit it to the default branch.`,
-  "config-invalid": `The \`.leveret.yml\` on the default branch could not be read, or has no \`relay.endpoint_jwe\`. Generate a new one at ${SETUP_URL}.`,
-  "endpoint-decrypt": `The sealed endpoint in \`.leveret.yml\` could not be opened: it is damaged or was sealed for a key this proxy no longer holds. Seal it again at ${SETUP_URL}.`,
-  "endpoint-unsafe": "The sealed endpoint is not a public HTTPS URL, so the proxy will not send deliveries to it. Seal a public HTTPS endpoint.",
-  "endpoint-challenge": "The Leveret server did not answer the proxy's check. It may be down, its URL in the sealed endpoint may be wrong, or it may not serve this repository (`LEVERET_SERVES`). This can be temporary.",
-  "endpoint-delivery": "The Leveret server refused the delivery. Check that its relay signing keys match the proxy's published keys and that it serves this repository. This can be temporary.",
+  "config-missing": `No \`.leveret.yml\` was found on the default branch. Generate one at ${SETUP_LINK} and commit it to the default branch.`,
+  "config-invalid": `The \`.leveret.yml\` on the default branch is invalid or missing \`relay.endpoint_jwe\`. Generate a new file at ${SETUP_LINK}.`,
+  "endpoint-decrypt": `The encrypted server URL in \`.leveret.yml\` could not be decrypted (it may be corrupted or encrypted with a retired key). Re-encrypt it at ${SETUP_LINK}.`,
+  "endpoint-unsafe": `The encrypted server URL in \`.leveret.yml\` is not a valid public HTTPS URL, so the proxy refused to forward this event. Encrypt a public HTTPS URL at ${SETUP_LINK}.`,
+  "endpoint-challenge": "The Leveret server did not pass the proxy's readiness check. It may be offline, the encrypted server URL may be wrong, or this repository may not be allowed in `LEVERET_SERVES`.",
+  "endpoint-delivery": "The Leveret server rejected the webhook delivery. Verify that it trusts the proxy's published signing keys and that it allows this repository in `LEVERET_SERVES`.",
 };
 
 // one comment when a pull request opens, so an unconfigured or unreachable setup is not silent; never names the endpoint
@@ -217,7 +218,7 @@ async function postNotice(notice, payload, repository, token) {
       method: "POST",
       redirect: "manual",
       headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ body: `**Leveret AI cannot review this pull request.** ${NOTICES[notice]}\n\n<sub>Posted once, when a pull request opens.</sub>` }),
+      body: JSON.stringify({ body: `🐇 **Leveret cannot review this pull request**\n\n${NOTICES[notice]}\n\n<sub>Posted once when a pull request is opened or reopened.</sub>` }),
     });
   } catch {
     // best effort: the log line already records the failure

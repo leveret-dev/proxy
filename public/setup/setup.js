@@ -21,7 +21,7 @@ document.querySelector("#generate").addEventListener("click", async () => {
   const value = endpoint.value.trim();
   const problem = publicEndpointProblem(value);
   if (problem || !currentKey) {
-    error.textContent = problem ? `Unsafe endpoint: ${problem}` : "No current encryption key is available.";
+    error.textContent = problem || "No current encryption key is available.";
     result.hidden = true;
     return;
   }
