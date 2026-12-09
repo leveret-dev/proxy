@@ -119,7 +119,7 @@ async function appJwt(appId, pem) {
 async function installationToken(jwt, installationId, repository) {
   const response = await fetch(`${GITHUB_API}/app/installations/${installationId}/access_tokens`, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${jwt}`, "content-type": "application/json" },
     body: JSON.stringify({
       repositories: [repository.split("/")[1]],
@@ -135,7 +135,7 @@ async function installationToken(jwt, installationId, repository) {
 async function repositoryEndpoint(repository, branch, token) {
   const response = await fetch(
     `${GITHUB_API}/repos/${repository}/contents/.leveret.yml?ref=${encodeURIComponent(branch)}`,
-    { redirect: "error", headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${token}` } },
+    { redirect: "manual", headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${token}` } },
   );
   if (!response.ok) throw new Error(`repository configuration unavailable: HTTP ${response.status}`);
   const result = await response.json();

@@ -68,6 +68,8 @@ test("relays one signed delivery end to end", async () => {
   const calls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
+    // Workers' fetch throws a TypeError on `redirect: "error"`; only "follow" and "manual" exist there
+    if (!["follow", "manual"].includes(init.redirect)) throw new TypeError(`redirect ${init.redirect} unsupported`);
     calls.push({ url, init });
     if (url.endsWith("/app/installations/42/access_tokens")) {
       assert.match(init.headers.Authorization, /^Bearer [^.]+\.[^.]+\.[^.]+$/);
