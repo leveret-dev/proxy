@@ -22,7 +22,7 @@ test("rejects private destinations", () => {
   for (const endpoint of ["http://box.example/hook", "https://box.example/hook?token=x", "https://127.0.0.1/hook", "https://10.0.0.1/hook", "https://169.254.169.254/hook", "https://[::1]/hook", "https://[::ffff:127.0.0.1]/hook", "https://box.local/hook"]) {
     assert.ok(publicEndpointProblem(endpoint), endpoint);
   }
-  assert.equal(publicEndpointProblem("https://10.0.0.1/hook"), "10.0.0.1 is not a publicly reachable address.");
+  assert.equal(publicEndpointProblem("https://10.0.0.1/hook"), "10.0.0.1 is not a public hostname or IPv4 address.");
   assert.equal(publicEndpointProblem("https://box.example/hook"), null);
 });
 
@@ -220,7 +220,7 @@ test("tells the pull request once what its maintainers must fix, and never names
     [{ configResponse: () => config("relay: [unclosed\n") }, 502, /is invalid or missing/],
     [{ configResponse: () => config("other: 1\n") }, 502, /is invalid or missing `relay\.endpoint_jwe`/],
     [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good.slice(0, -4)}AAAA"\n`) }, 502, /could not be decrypted/],
-    [{ configResponse: async () => config(`relay:\n  endpoint_jwe: "${await sealed("https://127.0.0.1/hook")}"\n`) }, 422, /not a public HTTPS address/],
+    [{ configResponse: async () => config(`relay:\n  endpoint_jwe: "${await sealed("https://127.0.0.1/hook")}"\n`) }, 422, /not a valid public HTTPS URL/],
     [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`), challenge: 404 }, 502, /did not pass the proxy's readiness check/],
     [{ configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`), delivery: 401 }, 502, /rejected the webhook delivery/],
   ];

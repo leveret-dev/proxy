@@ -204,9 +204,9 @@ const NOTICES = {
   "config-missing": `No \`.leveret.yml\` was found on the default branch. Generate one at ${SETUP_LINK} and commit it to the default branch.`,
   "config-invalid": `The \`.leveret.yml\` on the default branch is invalid or missing \`relay.endpoint_jwe\`. Generate a new file at ${SETUP_LINK}.`,
   "endpoint-decrypt": `The encrypted server URL in \`.leveret.yml\` could not be decrypted (it may be corrupted or encrypted with a retired key). Re-encrypt it at ${SETUP_LINK}.`,
-  "endpoint-unsafe": `The encrypted server URL in \`.leveret.yml\` is not a public HTTPS address, so the proxy refused to forward this event. Encrypt a public HTTPS URL at ${SETUP_LINK}.`,
-  "endpoint-challenge": "Your Leveret server did not pass the proxy's readiness check. It may be offline, the encrypted URL may be wrong, or this repository may not be allowed in `LEVERET_SERVES`.",
-  "endpoint-delivery": "Your Leveret server rejected the webhook delivery. Verify that its relay signing keys match the proxy's published keys and that it allows this repository in `LEVERET_SERVES`.",
+  "endpoint-unsafe": `The encrypted server URL in \`.leveret.yml\` is not a valid public HTTPS URL, so the proxy refused to forward this event. Encrypt a public HTTPS URL at ${SETUP_LINK}.`,
+  "endpoint-challenge": "The Leveret server did not pass the proxy's readiness check. It may be offline, the encrypted server URL may be wrong, or this repository may not be allowed in `LEVERET_SERVES`.",
+  "endpoint-delivery": "The Leveret server rejected the webhook delivery. Verify that it trusts the proxy's published signing keys and that it allows this repository in `LEVERET_SERVES`.",
 };
 
 // one comment when a pull request opens, so an unconfigured or unreachable setup is not silent; never names the endpoint
@@ -218,7 +218,7 @@ async function postNotice(notice, payload, repository, token) {
       method: "POST",
       redirect: "manual",
       headers: { ...GITHUB_HEADERS, Authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ body: `🐇 **Leveret cannot review this pull request**\n\n${NOTICES[notice]}\n\n<sub>Posted once when a pull request opens.</sub>` }),
+      body: JSON.stringify({ body: `🐇 **Leveret cannot review this pull request**\n\n${NOTICES[notice]}\n\n<sub>Posted once when a pull request is opened or reopened.</sub>` }),
     });
   } catch {
     // best effort: the log line already records the failure

@@ -12,7 +12,7 @@ test("setup offers equal browser and local stateless paths", () => {
   assert.match(html, /Local command/);
   assert.match(html, /No proxy deployment required/);
   assert.match(html, /id="endpoint"/);
-  assert.match(html, /Copy encrypted value/);
+  assert.match(html, /Copy encrypted URL/);
   assert.match(html, /Copy YAML/);
   assert.match(html, /Download \.leveret\.yml/);
   assert.match(html, /github\.com\/leveret-dev\/proxy\/blob\/main\/docs\/manual-setup\.md/);
