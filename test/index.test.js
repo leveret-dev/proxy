@@ -183,7 +183,7 @@ test("tells the pull request once what its maintainers must fix, and never names
   };
   const sealed = (endpoint) => sealJson({ endpoint }, encryption.publicKey.export({ format: "jwk" }), encryptionKid);
   const config = (text) => Response.json({ type: "file", encoding: "base64", content: btoa(text) });
-  const run = async ({ action = "opened", configResponse, challenge = 204, delivery = 204, token = 200 }) => {
+  const runWith = async (environment, { action = "opened", configResponse, challenge = 204, delivery = 204, token = 200 }) => {
     const body = JSON.stringify({ action, pull_request: { number: 7 }, installation: { id: 42 }, repository: { full_name: "o/r", default_branch: "main" } });
     const comments = [];
     const originalFetch = globalThis.fetch;
@@ -205,13 +205,14 @@ test("tells the pull request once what its maintainers must fix, and never names
         method: "POST",
         headers: { "x-github-delivery": "d", "x-github-event": "pull_request", "x-hub-signature-256": await signature(secret, new TextEncoder().encode(body)) },
         body,
-      }), env);
+      }), environment);
       return { status: response.status, comments };
     } finally {
       globalThis.fetch = originalFetch;
       console.error = originalError;
     }
   };
+  const run = (scenario) => runWith(env, scenario);
   const good = await sealed("https://box.example/hook");
   const cases = [
     [{ configResponse: () => new Response("{}", { status: 404 }) }, 502, /no `\.leveret\.yml`/],
@@ -229,6 +230,10 @@ test("tells the pull request once what its maintainers must fix, and never names
     assert.match(result.comments[0], text);
     assert.ok(!result.comments[0].includes("box.example") && !result.comments[0].includes("127.0.0.1"));
   }
+  // a decryption key the proxy cannot import is the operator's fault: no notice
+  const publicOnly = { ...env, ENDPOINT_DECRYPTION_KEYS: JSON.stringify({ [encryptionKid]: encryption.publicKey.export({ format: "jwk" }) }) };
+  const operator = await runWith(publicOnly, { configResponse: () => config(`relay:\n  endpoint_jwe: "${good}"\n`) });
+  assert.deepEqual(operator, { status: 502, comments: [] });
   // later events stay silent, and so do the proxy's own failures
   const missing = () => new Response("{}", { status: 404 });
   assert.equal((await run({ action: "synchronize", configResponse: missing })).comments.length, 0);

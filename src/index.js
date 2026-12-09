@@ -262,6 +262,9 @@ async function relay(request, env) {
     if (endpointJwe === null) return new Response("ignored", { status: 202 });
     step = "endpoint-decrypt";
     const decryptionKeys = JSON.parse(env.ENDPOINT_DECRYPTION_KEYS);
+    // a key the proxy cannot import is the operator's to fix: fail before the notice, so no repository is told to reseal
+    await Promise.all(Object.values(decryptionKeys).map((key) =>
+      crypto.subtle.importKey("jwk", key, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["decrypt"])));
     notice = "endpoint-decrypt";
     const decrypted = await openJson(endpointJwe, decryptionKeys);
     if (!decrypted || typeof decrypted.endpoint !== "string" || Object.keys(decrypted).some((key) => key !== "endpoint")) {
