@@ -47,7 +47,7 @@ the review, and posts results directly to GitHub as `leveret-dev[bot]`.
 ```mermaid
 flowchart LR
     GH["📄 GitHub PR /<br>comment / reply"]:::gh
-    RELAY["🔀 Official leveret-dev App +<br>proxy.leveret-dev.io<br>(no code · no AI keys)"]:::tun
+    RELAY["🔀 Official leveret-dev App +<br>proxy.leveret-dev.io<br>(no repo clones · no AI keys)"]:::tun
     TUN["🌐 HTTPS endpoint<br>(reverse proxy / Cloudflare / Tailscale)"]:::tun
     subgraph box["🏠 Your machine"]
         direction TB

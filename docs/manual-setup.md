@@ -32,9 +32,9 @@ prompt keeps the URL out of your shell history. *(For scripts, you can also pipe
 on standard input.)*
 
 The command fetches the current public keyset from
-`https://proxy.leveret-dev.io/.well-known/leveret-keys.json`, checks that the URL is a
-public HTTPS endpoint (private and Tailscale IP addresses are rejected; public Tailscale
-Funnel hostnames work), encrypts it locally, and prints:
+`https://proxy.leveret-dev.io/.well-known/leveret-keys.json`, validates the URL format
+(HTTPS, rejecting private and Tailscale IP literals; public Tailscale Funnel hostnames
+work), encrypts it locally, and prints:
 
 ```yaml
 relay:
