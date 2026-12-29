@@ -3,7 +3,7 @@ export function publicEndpointProblem(value) {
   try {
     url = new URL(value);
   } catch {
-    return "Enter a valid URL (for example, https://leveret.example.com/hook).";
+    return "Enter a valid URL (for example, https://leveret.example.com).";
   }
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
     return "Use an HTTPS URL without credentials, query parameters, or fragments.";
