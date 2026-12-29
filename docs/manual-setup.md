@@ -1,58 +1,64 @@
-# Encrypt a Leveret endpoint locally
+# Encrypt a Leveret server URL locally
 
-This is the command-line alternative to the browser generator at
-`https://proxy.leveret-dev.io/setup`. It creates `.leveret.yml` for the shared
-Leveret GitHub App. It does not deploy or configure a proxy.
+Use this guide if you prefer the terminal to
+[guided browser setup](https://proxy.leveret-dev.io/setup). Both produce the same
+configuration for the official [`leveret-dev`](https://github.com/apps/leveret-dev) GitHub
+App. This guide does not deploy or configure a proxy.
 
-The endpoint is encrypted on your machine with the hosted proxy's public key. The
-plaintext endpoint is not sent to Leveret.
+Encryption happens locally on your machine using the hosted proxy's public key. Anyone
+reading your repository sees only the encrypted value; the hosted proxy decrypts it in
+memory when forwarding a webhook.
 
 ## Requirements
 
-- a POSIX-style system
+- macOS or Linux
 - Git
 - Node.js 22 or newer
 
-## Generate `.leveret.yml`
+## Generate the `relay` configuration
 
-Clone the generator and install its locked dependencies:
+Clone the repository, install its locked dependencies, and run the CLI:
 
 ```sh
 git clone https://github.com/leveret-dev/proxy.git leveret-proxy-cli
 cd leveret-proxy-cli
 npm ci
+node bin/leveret-seal.js
 ```
 
-Read the endpoint from the terminal and generate the configuration. Reading from
-standard input keeps the endpoint out of shell history:
-
-```sh
-read -r -p "Public Leveret server URL: " LEVERET_BOX_URL
-printf '%s\n' "$LEVERET_BOX_URL" | node bin/leveret-seal.js > .leveret.yml
-unset LEVERET_BOX_URL
-```
+When prompted, enter the public HTTPS base URL that reaches your Leveret server (for
+example, `https://leveret.example.ts.net` — without a `/hook` path). Entering it at the
+prompt keeps the URL out of your shell history. *(For scripts, you can also pipe the URL
+on standard input.)*
 
 The command fetches the current public keyset from
-`https://proxy.leveret-dev.io/.well-known/leveret-keys.json`, validates the HTTPS
-endpoint, encrypts it locally, and writes only:
+`https://proxy.leveret-dev.io/.well-known/leveret-keys.json`, validates the URL format
+(HTTPS, rejecting private and Tailscale IP literals; public Tailscale Funnel hostnames
+work), encrypts it locally, and prints:
 
 ```yaml
 relay:
   endpoint_jwe: "eyJ...compact-jwe"
 ```
 
-Move `.leveret.yml` to the repository that the box will serve and commit it to the
-default branch. Configure the receiving box separately using the
-[shared App relay instructions](https://github.com/leveret-dev/leveret/blob/main/docs/app.md#shared-leveret-app-relay).
+Copy that `relay` section into `.leveret.yml` at the root of the repository you want
+reviewed (preserving any existing settings) and commit it to the default branch. If you
+haven't already, configure and start your Leveret server using the
+[official GitHub App (zero-knowledge proxy) guide](https://github.com/leveret-dev/leveret/blob/main/docs/app.md#official-github-app-zero-knowledge-proxy).
 
-## Verify the public keys
+## Optional: use a saved public keyset
 
-Current published fingerprints:
+By default, the CLI fetches the hosted proxy's current public keys automatically. To run
+offline, save a trusted copy of the public keyset (also committed in
+[`public/setup/keys.js`](../public/setup/keys.js)) and pass `--keyset`:
 
-```text
-enc-2026-08-23  MLYj66lk4ZJjzTKdOMAXC1pVsrX0DSEYrEfRHAcSLqg
-sig-2026-08-23  t5clp-8-Py2EUy1_yYxeEh5sgPWTULXAZ7dUQjMO7js
+```sh
+node bin/leveret-seal.js --keyset /path/to/leveret-keys.json
 ```
 
-For an offline or independently pinned run, save a reviewed keyset and pass
-`--keyset /path/to/leveret-keys.json`.
+Current published key IDs and thumbprints:
+
+| Key ID | Purpose | Thumbprint |
+| --- | --- | --- |
+| `enc-2026-08-23` | Endpoint encryption (`RSA-OAEP-256`) | `MLYj66lk4ZJjzTKdOMAXC1pVsrX0DSEYrEfRHAcSLqg` |
+| `sig-2026-08-23` | Delivery signing (`Ed25519`) | `t5clp-8-Py2EUy1_yYxeEh5sgPWTULXAZ7dUQjMO7js` |
